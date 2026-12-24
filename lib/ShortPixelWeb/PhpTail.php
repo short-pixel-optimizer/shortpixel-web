@@ -270,7 +270,7 @@ class PhpTail {
                             <a href="#" class="dropdown-toggle" data-toggle="dropdown">Files<span class="caret"></span></a>
                             <ul class="dropdown-menu" role="menu">
                                 <?php foreach ($this->log as $title => $f): ?>
-                                    <li><a class="file" href="#<?php echo $f;?>"><?php echo $title;?></a></li>
+                                    <li><a class="file" href="#<?php echo urlencode($f);?>"><?php echo $title;?></a></li>
                                 <?php endforeach;?>
                             </ul>
                         </li>
