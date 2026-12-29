@@ -15,19 +15,22 @@ use ShortPixel\SPLog;
 use ShortPixelWeb\XTemplate;
 
 require_once("../vendor/autoload.php");
+require_once(__DIR__ . "/ShortPixelWeb/Access.php");
 
 class ShortPixelWeb
 {
     const VERSION = "1.4.3";
     const LOG_PRODUCERS = SPLog::PRODUCER_NONE; //SPLog::PRODUCER_WEB | SPLog::PRODUCER_PERSISTER | SPLog::PRODUCER_CLIENT | SPLog::PRODUCER_RESULT | SPLog::PRODUCER_CTRL;
 
+    private $access;
     private $settingsHandler;
     private $xtpl;
     private $basePath;
 
     function __construct() {
         $this->xtpl = new XTemplate('main.html', __DIR__ . '/ShortPixelWeb/tpl');
-        $this->settingsHandler = new \ShortPixel\Settings(dirname(__DIR__). '/shortpixel.ini');
+        $this->access = new Access(dirname(__DIR__));
+        $this->settingsHandler = new \ShortPixel\Settings($this->access->getSettingsPath());
         $this->basePath = str_replace(DIRECTORY_SEPARATOR, '/', dirname(dirname(__DIR__))); // get that damn separator straight on Windows too :))
     }
 
@@ -41,8 +44,20 @@ class ShortPixelWeb
     }
 
     function handleRequest() {
-        if(isset($_POST['API_KEY'])) {
-            $this->renderStartPage($this->settingsHandler->persistApiKeyAndSettings($_POST));
+        if($this->settingsHandler->get("API_KEY") && !$this->access->isLoggedIn()) {
+            $this->handleLogin();
+        }
+        elseif(isset($_POST['API_KEY'])) {
+            $messages = $this->access->saveSettings($_POST);
+            if(!isset($messages['error'])) {
+                $this->settingsHandler = new \ShortPixel\Settings($this->access->getSettingsPath());
+                $this->access->login($_POST['API_KEY']);
+            }
+            $this->renderStartPage($messages);
+        }
+        elseif(!$this->settingsHandler->get("API_KEY")) {
+            //nothing else is available until the API Key is set
+            $this->renderStartPage(array());
         }
         elseif(isset($_POST['action'])) {
             switch($_POST['action']) {
@@ -66,6 +81,27 @@ class ShortPixelWeb
         else {
             $this->renderStartPage(array());
         }
+    }
+
+    /**
+     * The API Key is already set, the visitor has to know it in order to use the tool.
+     */
+    private function handleLogin() {
+        if(isset($_POST['API_KEY']) && $this->access->login($_POST['API_KEY'])) {
+            $this->renderStartPage(array());
+            return;
+        }
+        if(isset($_POST['action']) && $_POST['action'] == 'shortpixel_optimize') {
+            //sp-web.js displays the message and stops retrying when it gets this code
+            die(json_encode(array("status" => array("code" => -403, "message" => "Please reload the page and enter the API Key."))));
+        }
+        http_response_code(403);
+        if(isset($_POST['action'])) {
+            die();
+        }
+        $this->displayMessages('main.unlock', isset($_POST['API_KEY']) ? array('error' => "This is not the API Key of this site.") : array());
+        $this->xtpl->parse('main.unlock');
+        $this->renderMain();
     }
 
     private function folderFullPath($folder) {
